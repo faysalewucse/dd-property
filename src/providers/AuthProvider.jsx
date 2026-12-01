@@ -32,44 +32,45 @@ export function AuthProvider({ children }) {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       setCurrentUser(user);
 
-      // getUsersData from Database if not found save to database
       if (user) {
-        await axios
-          .get(`${import.meta.env.VITE_BASE_API_URL}/users/${user.email}`)
-          .then(({ data: userData }) => {
-            if (userData) {
-              setCurrentUser(userData);
-            } else {
-              const newUser = {
-                name: user.displayName,
-                email: user.email,
-                photoURL: user.photoURL,
-                address: "",
-                gender: "",
-                phoneNumber: "",
-                role: "student",
-              };
-              axios
-                .post(`${import.meta.env.VITE_BASE_API_URL}/user`, newUser)
-                .then((response) => {
-                  if (response.status === 200) {
-                    setCurrentUser(newUser);
-                  }
-                });
-            }
-          });
-      } else {
-        setCurrentUser(user);
-      }
+        const apiUrl = import.meta.env.VITE_BASE_API_URL;
+        try {
+          // Exchange a verified Firebase ID token for the API's access token.
+          const idToken = await user.getIdToken();
+          const { data } = await axios.post(`${apiUrl}/jwt`, { idToken });
+          localStorage.setItem("access_token", data.token);
+          const authHeaders = {
+            headers: { Authorization: `Bearer ${data.token}` },
+          };
 
-      if (user) {
-        axios
-          .post(`${import.meta.env.VITE_BASE_API_URL}/jwt`, {
-            email: user.email,
-          })
-          .then((response) => {
-            localStorage.setItem("access_token", response.data.token);
-          });
+          // getUsersData from Database if not found save to database
+          const { data: userData } = await axios.get(
+            `${apiUrl}/users/${encodeURIComponent(user.email)}`,
+            authHeaders
+          );
+          if (userData) {
+            setCurrentUser(userData);
+          } else {
+            const newUser = {
+              name: user.displayName,
+              email: user.email,
+              photoURL: user.photoURL,
+              address: "",
+              gender: "",
+              phoneNumber: "",
+            };
+            const response = await axios.post(
+              `${apiUrl}/user`,
+              newUser,
+              authHeaders
+            );
+            if (response.status === 200) {
+              setCurrentUser({ ...newUser, role: "student" });
+            }
+          }
+        } catch (error) {
+          console.error("Failed to sync user with server", error);
+        }
       } else {
         localStorage.removeItem("access_token");
       }
